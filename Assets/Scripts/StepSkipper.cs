@@ -22,6 +22,8 @@ public class StepSkipper : MonoBehaviour
     public KeyCode nextKey = KeyCode.N;
     public KeyCode backKey = KeyCode.B;
     public float flyTime = 0.5f;
+    [Tooltip("下一步的提示離玩家超過這個距離（公尺），按 N 時先把玩家移到提示前面，才看得到東西飛過去")]
+    public float moveViewerDistance = 4f;
 
     readonly List<GameObject> steps = new List<GameObject>();
     bool busy;
@@ -85,12 +87,28 @@ public class StepSkipper : MonoBehaviour
             Back();
     }
 
-    int CurrentIndex()
+    // 最近一次看到的提示是第幾步。提示被 X 關掉之後畫面上沒有提示，靠這個記住目前做到哪。
+    int lastIndex = -1;
+
+    int ActiveIndex()
     {
         for (int i = steps.Count - 1; i >= 0; i--)
             if (steps[i] != null && steps[i].activeSelf)
                 return i;
         return -1;
+    }
+
+    int CurrentIndex()
+    {
+        // 取「目前顯示的」和「做到最遠的」較大者：前面的提示被誤叫出來一下，也不會讓進度倒退
+        lastIndex = Mathf.Max(lastIndex, ActiveIndex());
+        return lastIndex;
+    }
+
+    void LateUpdate()
+    {
+        // 每一幀記下做到第幾步（玩家正常操作時也會更新）
+        lastIndex = Mathf.Max(lastIndex, ActiveIndex());
     }
 
     void ShowOnly(GameObject popup)
@@ -109,6 +127,7 @@ public class StepSkipper : MonoBehaviour
         if (cur <= 0)
             return;
         ShowOnly(steps[cur - 1]);
+        lastIndex = cur - 1;   // B 是刻意往回，進度跟著退一步
         Debug.Log("[跳步] 回到 " + steps[cur - 1].name);
     }
 
@@ -131,6 +150,10 @@ public class StepSkipper : MonoBehaviour
 
         GameObject nextPopup = steps[cur + 1];
         currentTarget = nextPopup;
+
+        // 下一步在別的空間（例如液體潑灑第 22–26 步在調配室的安全櫃）：先把玩家移過去
+        MoveViewerTo(nextPopup);
+        yield return new WaitForSeconds(0.15f);
         var actions = new List<string>();
 
         // 找出所有「會叫出下一個提示」的腳本；生成物品的先做，DisplayObject 最後做
@@ -147,6 +170,45 @@ public class StepSkipper : MonoBehaviour
     }
 
     GameObject currentTarget;
+
+    /// <summary>
+    /// 把玩家移到提示框前方約 1.6 公尺、面向提示框。只在提示離玩家超過 moveViewerDistance 時才移動。
+    /// 頭盔版與免頭盔版都是移動整個 Player，所以頭盔追蹤不受影響。
+    /// </summary>
+    void MoveViewerTo(GameObject popup)
+    {
+        var player = Valve.VR.InteractionSystem.Player.instance;
+        if (player == null || popup == null)
+            return;
+        Transform head = player.hmdTransform;
+        if (head == null)
+            return;
+
+        Vector3 popupPos = popup.transform.position;
+        Vector3 headFlat = new Vector3(head.position.x, 0, head.position.z);
+        Vector3 popupFlat = new Vector3(popupPos.x, 0, popupPos.z);
+        if (Vector3.Distance(headFlat, popupFlat) < moveViewerDistance)
+            return;
+
+        // 提示框可讀的那一面朝 -forward，所以站在 popup 位置往 -forward 退 1.6 公尺，面向 +forward
+        Vector3 facing = Vector3.ProjectOnPlane(popup.transform.forward, Vector3.up);
+        if (facing.sqrMagnitude < 0.001f)
+            facing = (popupFlat - headFlat);
+        facing.Normalize();
+        Vector3 standAt = popupFlat - facing * 1.6f;
+
+        Transform rig = player.transform;
+        Vector3 delta = standAt - headFlat;
+        rig.position += new Vector3(delta.x, 0, delta.z);
+
+        Vector3 headForward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+        if (headForward.sqrMagnitude > 0.001f)
+        {
+            float angle = Vector3.SignedAngle(headForward.normalized, facing, Vector3.up);
+            rig.RotateAround(head.position, Vector3.up, angle);
+        }
+        Debug.Log("[跳步] 下一步在別的位置，已移到「" + popup.name + "」前面");
+    }
 
     static void HidePopup(GameObject popup)
     {

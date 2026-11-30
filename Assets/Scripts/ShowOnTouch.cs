@@ -21,7 +21,7 @@ public class ShowOnTouch : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
-        Debug.Log("碰到的物件名稱：" + other.name + ", Tag: " + other.tag);
+        // Debug.Log("碰到的物件名稱：" + other.name + ", Tag: " + other.tag);
         if (hasTriggered) return;
 
         // 確認兩個條件物件都顯示中

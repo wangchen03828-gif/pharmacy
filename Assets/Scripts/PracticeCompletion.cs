@@ -62,18 +62,85 @@ public class PracticeCompletion : MonoBehaviour
             Transform popups = FindPopupRoot(scene);
             if (popups == null || popups.childCount == 0)
                 return;
+            MoveExitButton(scene);
+            AddMirrorLabel(scene);
             var go = new GameObject("[PracticeCompletion]");
             go.hideFlags = HideFlags.HideInHierarchy;
             var tracker = go.AddComponent<PracticeCompletion>();
             tracker.sceneName = scene.name;
             tracker.lastPopup = popups.GetChild(popups.childCount - 1).gameObject;
+            tracker.CollectRemovalGuards(scene);
         };
     }
 
     // ───────── 練習場景：偵測完成 ─────────
 
+    // ───────── 卸除用的裝備（鏡子下面那組手套等）：還沒到卸除步驟前一律藏著 ─────────
+
+    class RemovalGuard
+    {
+        public GameObject target;
+        public readonly System.Collections.Generic.List<GameObject> stepPopups = new System.Collections.Generic.List<GameObject>();
+        public bool released;
+        public bool warned;
+    }
+    readonly System.Collections.Generic.List<RemovalGuard> removalGuards = new System.Collections.Generic.List<RemovalGuard>();
+
+    /// <summary>
+    /// 卸除步驟要丟進垃圾桶的裝備（ShowOnTouch 的 targetObject，例如鏡子下面那組手套），
+    /// 原本應該等到對應的「卸除…」提示出現、碰身體時才出現。
+    /// 原作者有一個 ShowOnTouch 設錯（條件是「拿潑灑箱＋請求支援」，卻會叫出乳膠手套），會讓手套提早出現；
+    /// 這裡在對應的卸除提示出現之前，把這些裝備一律收起來，到了卸除步驟再交給原本的腳本。
+    /// </summary>
+    void CollectRemovalGuards(Scene scene)
+    {
+        var byTarget = new System.Collections.Generic.Dictionary<GameObject, RemovalGuard>();
+        foreach (var show in FindObjectsOfType<ShowOnTouch>(true))
+        {
+            if (show.gameObject.scene != scene || show.targetObject == null || show.prerequisiteObjectB == null)
+                continue;
+            if (!show.prerequisiteObjectB.name.Contains("卸除"))
+            {
+                // 設錯的觸發：不是卸除步驟卻會叫出卸除用的裝備，直接移除
+                // （只關掉 enabled 擋不住 OnTriggerEnter，所以用 Destroy）
+                Destroy(show);
+                continue;
+            }
+            if (show.targetObject.activeSelf)
+                continue;   // 一開始就顯示的東西不管
+            if (!byTarget.TryGetValue(show.targetObject, out var guard))
+            {
+                guard = new RemovalGuard { target = show.targetObject };
+                byTarget.Add(show.targetObject, guard);
+                removalGuards.Add(guard);
+            }
+            guard.stepPopups.Add(show.prerequisiteObjectB);
+        }
+    }
+
+    void GuardRemovalItems()
+    {
+        foreach (var g in removalGuards)
+        {
+            if (g.released || g.target == null)
+                continue;
+            foreach (var popup in g.stepPopups)
+                if (popup != null && popup.activeSelf) { g.released = true; break; }
+            if (g.released || !g.target.activeSelf)
+                continue;
+            g.target.SetActive(false);
+            if (!g.warned)
+            {
+                g.warned = true;
+                Debug.LogWarning("[卸除裝備] " + g.target.name + " 在卸除步驟之前就被叫出來了，先收起來。");
+            }
+        }
+    }
+
     void Update()
     {
+        GuardRemovalItems();
+
         if (waitingForExit)
         {
             KeepOnlyFinishPopup();
@@ -242,6 +309,77 @@ public class PracticeCompletion : MonoBehaviour
         if (sm == null) return null;
         var f = typeof(ScoreManager).GetField("score", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         return f != null ? (int?)(int)f.GetValue(sm) : null;
+    }
+
+    /// <summary>左上角紅色 X（結束）的位置：離左邊 56、離上面 98。要調整就改這兩個數字。</summary>
+    static readonly Vector2 ExitButtonPosition = new Vector2(56, -98);
+
+    static void MoveExitButton(Scene scene)
+    {
+        foreach (var sw in FindObjectsOfType<SceneSwitcher>(true))
+        {
+            if (sw.gameObject.scene != scene || sw.gameObject.name != "結束")
+                continue;
+            var rt = sw.transform as RectTransform;
+            if (rt != null)
+                rt.anchoredPosition = ExitButtonPosition;
+        }
+    }
+
+    /// <summary>在牆上的鏡子（看自己穿了什麼的畫面）正上方加一塊「鏡子」標示（World Space Canvas）。</summary>
+    const string MirrorLabel = "鏡子";
+
+    static void AddMirrorLabel(Scene scene)
+    {
+        GameObject mirror = null;
+        foreach (var rootObj in scene.GetRootGameObjects())
+            if (rootObj.name == "Mirror") { mirror = rootObj; break; }
+        var mirrorRenderer = mirror != null ? mirror.GetComponent<Renderer>() : null;
+        if (mirrorRenderer == null)
+            return;
+
+        // 借用場景裡提示框的字型，中文才會正常顯示
+        Font font = null;
+        foreach (var existing in FindObjectsOfType<Text>(true))
+            if (existing.gameObject.scene == scene && existing.font != null) { font = existing.font; break; }
+        if (font == null)
+            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+        var bounds = mirrorRenderer.bounds;
+        var go = new GameObject("鏡子標示", typeof(RectTransform));
+        SceneManager.MoveGameObjectToScene(go, scene);
+
+        var canvas = go.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        var rt = (RectTransform)go.transform;
+        rt.sizeDelta = new Vector2(160, 56);                     // 畫布大小（像素）
+        rt.localScale = Vector3.one * 0.004f;                    // 0.64 x 0.22 公尺
+        rt.rotation = mirror.transform.rotation;                 // 跟鏡子同方向，站在鏡子前就看得到
+        Vector3 front = -mirror.transform.forward;               // Quad 看得到的那一面
+        rt.position = new Vector3(bounds.center.x, bounds.max.y + 0.16f, bounds.center.z) + front * 0.01f;
+
+        var bg = new GameObject("背景", typeof(RectTransform));
+        bg.transform.SetParent(go.transform, false);
+        var bgRt = (RectTransform)bg.transform;
+        bgRt.anchorMin = Vector2.zero; bgRt.anchorMax = Vector2.one;
+        bgRt.offsetMin = bgRt.offsetMax = Vector2.zero;
+        var image = bg.AddComponent<Image>();
+        image.color = new Color(1f, 1f, 1f, 0.92f);
+        image.raycastTarget = false;
+
+        var label = new GameObject("文字", typeof(RectTransform));
+        label.transform.SetParent(go.transform, false);
+        var labelRt = (RectTransform)label.transform;
+        labelRt.anchorMin = Vector2.zero; labelRt.anchorMax = Vector2.one;
+        labelRt.offsetMin = labelRt.offsetMax = Vector2.zero;
+        var text = label.AddComponent<Text>();
+        text.text = MirrorLabel;
+        text.font = font;
+        text.fontSize = 36;
+        text.fontStyle = FontStyle.Bold;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.color = new Color(0.12f, 0.36f, 0.6f);
+        text.raycastTarget = false;
     }
 
     static Transform FindPopupRoot(Scene scene)
