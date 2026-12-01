@@ -58,6 +58,7 @@ public class StepSkipper : MonoBehaviour
                 if (child.GetComponent<PopupOnce>() == null)
                     child.gameObject.AddComponent<PopupOnce>();
             }
+            RememberStartRotations();
             Debug.Log("[跳步] 已啟用：按 N 自動完成這一步、B 回上一個提示（共 " + skipper.steps.Count + " 個提示）");
         };
     }
@@ -291,8 +292,11 @@ public class StepSkipper : MonoBehaviour
                         PlaceInFrontOfCamera(item);
                     if (bin != null)
                         yield return Fly(item, bin.transform.position + Vector3.up * 0.4f);
+                    // 飛進垃圾桶投入區時 TrashBinDropZone 已經處理過（含加分），就不要重複加分
+                    bool handledByDropZone = !item.activeSelf;
                     item.SetActive(false);
-                    AddScore(Get(c, "scoreManager"), 5);
+                    if (!handledByDropZone)
+                        AddScore(Get(c, "scoreManager"), 5);
                     actions.Add(item.name + " 丟進垃圾桶");
                 }
                 break;
@@ -395,7 +399,10 @@ public class StepSkipper : MonoBehaviour
                     tissue.SetActive(true);
                     if (box != null)
                         tissue.transform.position = box.transform.position + (Vector3)(Get(c, "tissueOffset") ?? Vector3.up * 0.1f);
+                    RestoreStartRotation(tissue);
                     Set(c, "tissue" + n + "Shown", true);
+                    var tissueRb = tissue.GetComponent<Rigidbody>();
+                    if (tissueRb != null) tissueRb.isKinematic = false;   // 取出後自然掉落
                 }
                 actions.Add("取出擦手紙");
                 break;
@@ -404,7 +411,19 @@ public class StepSkipper : MonoBehaviour
             case "TissueManager":
                 if (field == "tips1" && !(bool)(Get(c, "isTouched") ?? true))
                 {
+                    // 擦手紙飛到地上的水上面，水被吸掉，擦手紙開始變濕
                     Set(c, "isTouched", true);
+                    var water = FindWithTag("water", c.gameObject);
+                    if (!c.gameObject.activeInHierarchy)
+                        PlaceInFrontOfCamera(c.gameObject);
+                    if (water != null)
+                    {
+                        yield return Fly(c.gameObject, water.transform.position + Vector3.up * 0.02f);
+                        water.SetActive(false);
+                    }
+                    RestoreStartRotation(c.gameObject);
+                    var tissueRb = c.GetComponent<Rigidbody>();
+                    if (tissueRb != null) { tissueRb.isKinematic = true; tissueRb.velocity = Vector3.zero; }
                     Call(c, "DisplayPads");
                     actions.Add("擦手紙吸附");
                 }
@@ -418,10 +437,20 @@ public class StepSkipper : MonoBehaviour
                 break;
 
             case "PharmacyWaterCollision":
-                SetActive(Get(c, "parentObject") as GameObject, true);
+            {
+                // 礦泉水飛到潑灑區上方、打開瓶蓋、傾斜倒水，地上出現水
                 Set(c, "isTouched", true);
+                var puddle = Get(c, "parentObject") as GameObject;
+                var spill = FindWithTag("SpillObject", c.gameObject, true);
+                Vector3 target = puddle != null ? puddle.transform.position
+                    : spill != null ? spill.transform.position : c.transform.position;
+                var bottle = FindWithTag("MineralWater", c.gameObject);
+                if (bottle != null && bottle.activeInHierarchy)
+                    yield return SpillFx.Pour(this, bottle, c.gameObject, target + Vector3.up * 0.4f, flyTime);
+                SetActive(puddle, true);
                 actions.Add("倒水到潑灑區");
                 break;
+            }
 
             case "CapHidden":
                 SetActive(Get(c, "cap") as GameObject, false);
@@ -584,13 +613,7 @@ public class StepSkipper : MonoBehaviour
         {
             if (Get(pad, "wrinkledPad") as GameObject != owner)
                 continue;
-            var pad6 = Get(pad, "absorbentPad6") as GameObject;
-            if (pad6 != null)
-            {
-                owner.transform.SetPositionAndRotation(pad6.transform.position, pad6.transform.rotation);
-                pad6.SetActive(false);
-            }
-            owner.transform.SetParent(null);
+            SpillFx.ShowWrinkledPad(Get(pad, "absorbentPad6") as GameObject, owner);
             actions.Add("吸附墊收成團");
         }
 
@@ -653,6 +676,37 @@ public class StepSkipper : MonoBehaviour
         if (cam != null)
             obj.transform.position = cam.transform.position + cam.transform.forward * 0.5f;
         obj.SetActive(true);
+    }
+
+    static readonly Dictionary<GameObject, Quaternion> startRotations = new Dictionary<GameObject, Quaternion>();
+
+    /// <summary>記下擦手紙一開始的角度（平放），飛過去之後轉回來，不會變成直立的。</summary>
+    static void RememberStartRotations()
+    {
+        startRotations.Clear();
+        foreach (var t in FindAll("TissueManager"))
+            if (t != null) startRotations[t.gameObject] = t.transform.rotation;
+    }
+
+    static void RestoreStartRotation(GameObject obj)
+    {
+        if (obj != null && startRotations.TryGetValue(obj, out var rot))
+            obj.transform.rotation = rot;
+    }
+
+    static GameObject FindWithTag(string tag, GameObject near, bool includeInactive)
+    {
+        if (!includeInactive)
+            return FindWithTag(tag, near);
+        GameObject best = null;
+        float bestDist = float.MaxValue;
+        foreach (var tr in FindObjectsOfType<Transform>(true))
+        {
+            if (!tr.CompareTag(tag)) continue;
+            float d = near != null ? (tr.position - near.transform.position).sqrMagnitude : 0f;
+            if (d < bestDist) { bestDist = d; best = tr.gameObject; }
+        }
+        return best;
     }
 
     static GameObject FindWithTag(string tag, GameObject near)
