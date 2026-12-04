@@ -64,6 +64,7 @@ public class Login : MonoBehaviour
 
                 if (response.loginResult == "登入成功")
                 {
+                    PracticeCompletion.CurrentUser = username; // 記住登入的帳號，練習紀錄用
                     yield return new WaitForSeconds(0.5f);
                     SceneManager.LoadScene("Practice");
                 }

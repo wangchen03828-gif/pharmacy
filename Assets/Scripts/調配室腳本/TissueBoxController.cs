@@ -64,7 +64,7 @@ public class TissueBoxController : MonoBehaviour
                 // 禁用物理引擎影響，讓擦手紙與手同步移動
                 if (tissueRigidbody1 != null)
                 {
-                    tissueRigidbody1.isKinematic = true;
+                    tissueRigidbody1.isKinematic = false; // 取出後自然掉落
                 }
             }
         }
@@ -86,7 +86,7 @@ public class TissueBoxController : MonoBehaviour
                 // 禁用物理引擎影響，讓擦手紙與手同步移動
                 if (tissueRigidbody2 != null)
                 {
-                    tissueRigidbody2.isKinematic = true;
+                    tissueRigidbody2.isKinematic = false; // 取出後自然掉落
                 }
             }
         }

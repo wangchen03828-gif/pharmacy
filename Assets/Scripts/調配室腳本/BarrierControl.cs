@@ -23,7 +23,7 @@ public class BarrierControl : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
-        Debug.Log("Triggered by: " + other.gameObject.name);
+        // Debug.Log("Triggered by: " + other.gameObject.name);
 
         if (other.gameObject == button1 && !button1Touched)
         {

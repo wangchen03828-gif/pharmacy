@@ -18,16 +18,7 @@ public class WrinkledPadController : MonoBehaviour
     private IEnumerator HidePadAndShowWrinkledPad()
     {
         yield return new WaitForSeconds(0.5f);
-
-        absorbentPad6.SetActive(false);
-        Debug.Log("Absorbent Pad 6 hidden.");
-
-        wrinkledPad.transform.position = absorbentPad6.transform.position;
-        wrinkledPad.transform.rotation = absorbentPad6.transform.rotation;
-
-        wrinkledPad.transform.SetParent(null);
-
-        wrinkledPad.SetActive(true);
-        //Debug.Log("Wrinkled absorbent pad shown at absorbent pad 6's position.");
+        // 停掉吸附動畫、收成團，團狀吸附墊固定在原地（避免穿過地板掉下去，看起來像直接不見）
+        SpillFx.ShowWrinkledPad(absorbentPad6, wrinkledPad);
     }
 }

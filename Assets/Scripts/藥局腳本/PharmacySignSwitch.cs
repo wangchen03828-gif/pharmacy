@@ -13,7 +13,7 @@ public class PharmacySignSwitch : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
-        Debug.Log("Collision Detected with: " + other.gameObject.name);
+        // Debug.Log("Collision Detected with: " + other.gameObject.name);
         // 檢查碰撞的物體是否是目標物件
         if (other.gameObject == collisionObject)
         {

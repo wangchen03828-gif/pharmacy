@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.XR.Management;
 using UnityEngine;
+using UnityEngine.XR.Management;
 
 /// <summary>
 /// 選單「打包」：一鍵產生「要頭盔」與「免頭盔」兩種執行檔。
@@ -14,25 +16,29 @@ using UnityEngine;
 /// </summary>
 public static class BuildVersions
 {
-    const string ExeName = "藥局.exe";
+    // 執行檔與資料夾都用英文：SteamVR（OpenVR）在路徑含中文時常常初始化失敗，
+    // 失敗後遊戲會退回假頭盔（左右分割畫面），頭盔也不會被喚醒。
+    const string ExeName = "PharmacyVR.exe";
+    const string VRFolder = "PharmacyVR_Headset";      // 要頭盔版
+    const string NoHmdFolder = "PharmacyVR_NoHeadset"; // 免頭盔版
 
     [MenuItem("打包/要頭盔版 (VR)")]
     public static void BuildVR()
     {
-        Build("要頭盔執行檔", useVR: true);
+        Build(VRFolder, useVR: true);
     }
 
     [MenuItem("打包/免頭盔版 (鍵盤滑鼠)")]
     public static void BuildNoHmd()
     {
-        Build("免頭盔執行檔", useVR: false);
+        Build(NoHmdFolder, useVR: false);
     }
 
     [MenuItem("打包/兩個版本都打包")]
     public static void BuildBoth()
     {
-        if (Build("要頭盔執行檔", useVR: true))
-            Build("免頭盔執行檔", useVR: false);
+        if (Build(VRFolder, useVR: true))
+            Build(NoHmdFolder, useVR: false);
     }
 
     static bool Build(string folderName, bool useVR)
@@ -55,6 +61,8 @@ public static class BuildVersions
 
         string outputDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Builds", folderName);
 
+        List<XRLoader> originalLoaders = null;
+
         var options = new BuildPlayerOptions
         {
             scenes = scenes,
@@ -75,6 +83,19 @@ public static class BuildVersions
             if (useVR && originalNoHmd)
                 TestModeMenu.SetNoHmdDefine(false);
 
+            // 要頭盔版只留 OpenVR（SteamVR）。OpenXR、Mock HMD 若也勾著，SteamVR 一時沒接上時
+            // 遊戲會改用它們啟動：Mock HMD 是假頭盔，畫面只會在電腦螢幕上分成左右眼，頭盔裡什麼都沒有。
+            if (useVR && xrSettings != null && xrSettings.Manager != null)
+            {
+                originalLoaders = new List<XRLoader>(xrSettings.Manager.activeLoaders);
+                foreach (var loader in originalLoaders)
+                    if (loader != null && !loader.GetType().Name.Contains("OpenVR"))
+                        xrSettings.Manager.TryRemoveLoader(loader);
+                EditorUtility.SetDirty(xrSettings.Manager);
+                Debug.Log("[BuildVersions] 要頭盔版使用的 XR：" +
+                    string.Join(", ", xrSettings.Manager.activeLoaders.Select(l => l.name)));
+            }
+
             BuildReport report = BuildPipeline.BuildPlayer(options);
             bool ok = report.summary.result == BuildResult.Succeeded;
 
@@ -90,6 +111,11 @@ public static class BuildVersions
             // 還原 NO_HMD 與 XR 設定，避免影響編輯器 Play 測試
             if (useVR && originalNoHmd)
                 TestModeMenu.SetNoHmdDefine(true);
+            if (originalLoaders != null && xrSettings != null && xrSettings.Manager != null)
+            {
+                xrSettings.Manager.TrySetLoaders(originalLoaders);
+                EditorUtility.SetDirty(xrSettings.Manager);
+            }
             if (xrSettings != null)
             {
                 xrSettings.InitManagerOnStart = originalInit;

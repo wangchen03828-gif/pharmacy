@@ -21,7 +21,7 @@ public class DustpanCollision : MonoBehaviour
 
     private void OnCollisionEnter(Collision collision)
     {
-        Debug.Log("碰撞到的物件是: " + collision.gameObject.name); // 印出碰撞物件的名稱
+        // Debug.Log("碰撞到的物件是: " + collision.gameObject.name); // 印出碰撞物件的名稱
         // 確認碰撞到的物件是否是玻璃罐
         if (collision.gameObject.CompareTag(glassJarTag))
         {
