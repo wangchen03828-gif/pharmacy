@@ -131,6 +131,10 @@
       "binding_url": "bindings_oculus_touch.json"
     },
     {
+      "controller_type": "vive_focus3_controller",
+      "binding_url": "bindings_vive_focus3_controller.json"
+    },
+    {
       "controller_type": "knuckles",
       "binding_url": "bindings_knuckles.json"
     },

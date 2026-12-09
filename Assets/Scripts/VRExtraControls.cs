@@ -45,17 +45,22 @@ public class VRExtraControls : MonoBehaviour
         if (VRInput.Ready)
         {
             var grip = SteamVR_Actions.default_GrabGrip;
+            var pinch = SteamVR_Actions.default_GrabPinch;
+            LogControllerTypeOnce();
             Player player = Player.instance;
 
             // 左手側鍵：按下的瞬間手是空的才開始蹲，之後按住都算
-            if (grip.GetStateDown(SteamVR_Input_Sources.LeftHand) && HandIsFree(player != null ? player.leftHand : null))
+            // 扳機同時按著時不算（有些手把在沒有專用按鍵設定時，扳機也會被當成側鍵）
+            if (grip.GetStateDown(SteamVR_Input_Sources.LeftHand) && !pinch.GetState(SteamVR_Input_Sources.LeftHand)
+                && HandIsFree(player != null ? player.leftHand : null))
                 leftCrouching = true;
             if (!grip.GetState(SteamVR_Input_Sources.LeftHand))
                 leftCrouching = false;
             crouch = leftCrouching;
 
             // 右手側鍵：跳過這一步
-            if (grip.GetStateDown(SteamVR_Input_Sources.RightHand) && HandIsFree(player != null ? player.rightHand : null))
+            if (grip.GetStateDown(SteamVR_Input_Sources.RightHand) && !pinch.GetState(SteamVR_Input_Sources.RightHand)
+                && HandIsFree(player != null ? player.rightHand : null))
                 StepSkipper.RequestNext();
         }
         else
@@ -65,6 +70,25 @@ public class VRExtraControls : MonoBehaviour
 
         float target = crouch ? crouchDepth : 0f;
         CrouchOffset = Mathf.MoveTowards(CrouchOffset, target, crouchSpeed * Time.deltaTime);
+    }
+
+    static bool loggedControllerType;
+
+    /// <summary>在 Console／Player.log 記下 SteamVR 認到的手把型號，方便確認是哪一份按鍵設定在作用。</summary>
+    static void LogControllerTypeOnce()
+    {
+        if (loggedControllerType || OpenVR.System == null)
+            return;
+        for (uint i = 0; i < OpenVR.k_unMaxTrackedDeviceCount; i++)
+        {
+            if (OpenVR.System.GetTrackedDeviceClass(i) != ETrackedDeviceClass.Controller)
+                continue;
+            var err = ETrackedPropertyError.TrackedProp_Success;
+            var sb = new System.Text.StringBuilder(64);
+            OpenVR.System.GetStringTrackedDeviceProperty(i, ETrackedDeviceProperty.Prop_ControllerType_String, sb, 64, ref err);
+            Debug.Log("[手把] SteamVR 偵測到的手把型號：" + sb);
+            loggedControllerType = true;   // 有找到手把才算記錄完成，否則下一幀再找
+        }
     }
 
     static bool HandIsFree(Hand hand)
