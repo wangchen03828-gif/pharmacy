@@ -6,7 +6,7 @@ using Valve.VR.InteractionSystem;
 /// <summary>
 /// 手把側鍵（Grip）的額外功能，場景裡有 SteamVR Player 就自動啟用，不用手動掛：
 ///  - 左手側鍵按住：蹲下（視角往下降 crouchDepth 公尺），放開站起來。
-///  - 右手側鍵按一下：跳過這一步（等於鍵盤 N）。
+///  - 右手側鍵短按（按一下馬上放開）：跳過這一步（等於鍵盤 N）。按住則是抓取，不會跳過。
 ///
 /// 側鍵本來也是「抓東西」的鍵，所以只有在「手沒有碰到可抓的物品、手上也沒拿東西」時才算數；
 /// 手靠近物品按側鍵還是抓取，不會誤觸蹲下或跳步。
@@ -22,6 +22,8 @@ public class VRExtraControls : MonoBehaviour
     public static float crouchSpeed = 3f;     // 每秒下降／上升幾公尺
 
     bool leftCrouching;
+    float rightHoldTime = -1f;
+    const float SkipTapSeconds = 0.35f;   // 按下到放開在這個時間內才算「短按」
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Register()
@@ -54,14 +56,28 @@ public class VRExtraControls : MonoBehaviour
             if (grip.GetStateDown(SteamVR_Input_Sources.LeftHand) && !pinch.GetState(SteamVR_Input_Sources.LeftHand)
                 && HandIsFree(player != null ? player.leftHand : null))
                 leftCrouching = true;
-            if (!grip.GetState(SteamVR_Input_Sources.LeftHand))
+            if (!grip.GetState(SteamVR_Input_Sources.LeftHand) || pinch.GetState(SteamVR_Input_Sources.LeftHand))
                 leftCrouching = false;
             crouch = leftCrouching;
 
             // 右手側鍵：跳過這一步
-            if (grip.GetStateDown(SteamVR_Input_Sources.RightHand) && !pinch.GetState(SteamVR_Input_Sources.RightHand)
-                && HandIsFree(player != null ? player.rightHand : null))
-                StepSkipper.RequestNext();
+            // 右手側鍵：「短按」（按下後很快放開）才跳過；按住（例如抓東西）不會跳過。
+            // 按下時手要是空的、整段時間扳機都沒按，放開時手上也沒拿東西才算。
+            Hand right = player != null ? player.rightHand : null;
+            bool rightPinch = pinch.GetState(SteamVR_Input_Sources.RightHand);
+            if (grip.GetStateDown(SteamVR_Input_Sources.RightHand))
+                rightHoldTime = (!rightPinch && HandIsFree(right)) ? 0f : -1f;
+            else if (rightHoldTime >= 0f && grip.GetState(SteamVR_Input_Sources.RightHand))
+            {
+                rightHoldTime += Time.unscaledDeltaTime;
+                if (rightPinch || rightHoldTime > SkipTapSeconds) rightHoldTime = -1f;   // 按太久＝抓取，不跳過
+            }
+            if (grip.GetStateUp(SteamVR_Input_Sources.RightHand))
+            {
+                if (rightHoldTime >= 0f && rightHoldTime <= SkipTapSeconds && HandIsFree(right))
+                    StepSkipper.RequestNext();
+                rightHoldTime = -1f;
+            }
         }
         else
         {
